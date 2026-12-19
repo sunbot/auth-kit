@@ -1,3 +1,4 @@
+import { createFirebaseAdapter } from "@sunbot/auth-kit/firebase";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AuthProvider, RequireAuth, SignOutButton, GoogleSignInButton } from "@sunbot/auth-kit";
@@ -23,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function app(source = auth) {
-  return <AuthProvider auth={source}>
+  return <AuthProvider adapter={createFirebaseAdapter(source)}>
     <RequireAuth loading="Restoring" fallback={<GoogleSignInButton />}>
       <h1>Playhouse</h1><SignOutButton />
     </RequireAuth>
@@ -66,7 +67,7 @@ it("starts one Google popup and follows the observer through sign-out", async ()
 
 it("offers a safe, retryable popup error via the default guard", async () => {
   vi.mocked(signInWithPopup).mockRejectedValueOnce({ code: "auth/popup-blocked", message: "raw" });
-  render(<AuthProvider auth={auth}><RequireAuth>Private</RequireAuth></AuthProvider>);
+  render(<AuthProvider adapter={createFirebaseAdapter(auth)}><RequireAuth>Private</RequireAuth></AuthProvider>);
   act(() => emit(null));
   fireEvent.click(screen.getByRole("button"));
   expect((await screen.findByRole("alert")).textContent).toBe("Allow pop-ups for this site and try again.");

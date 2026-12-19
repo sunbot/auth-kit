@@ -1,13 +1,14 @@
+import { createFirebaseAdapter } from "@sunbot/auth-kit/firebase";
 import { initializeApp, type FirebaseOptions } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { AuthProvider, RequireAuth, SignOutButton, useAuth } from "@sunbot/auth-kit";
 
 // Call once from the app entry point, outside React rendering.
 export function createPlayhouse(config: FirebaseOptions) {
-  const auth = getAuth(initializeApp(config));
+  const adapter = createFirebaseAdapter(getAuth(initializeApp(config)));
   return function Playhouse() {
     return (
-      <AuthProvider auth={auth}>
+      <AuthProvider adapter={adapter}>
         <RequireAuth loading={<p role="status">Checking your session…</p>}>
           <Welcome />
           <SignOutButton />

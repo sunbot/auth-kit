@@ -1,66 +1,64 @@
-# @sunbot/auth-kit 0.1.0
+# @sunbot/auth-kit 0.2.0
 
-ESM components for React 18.2 or 19 and modular Firebase Web SDK 12. Each product owns its project, accounts, data and permissions. The kit provides Google popup sign-in and follows the app's Firebase session. It stores no separate credentials. The source and versioned tarball are public on GitHub. The package has private set to true to prevent accidental registry publication.
+Reusable library for React 18.2 or 19 (ES modules). The UI reads a small session interface. Only the optional Firebase entry point imports the Firebase SDK. This package includes one production adapter, for Google popup sign-in with Firebase Web SDK 12.
 
-## Install in a React app
+## Install from GitHub
 
-Run this in each consuming app with React and React DOM installed.
-
-```sh
-npm install firebase@12 https://raw.githubusercontent.com/sunbot/auth-kit/v0.1.0/sunbot-auth-kit-0.1.0.tgz
-```
-
-If Firebase 12 is already installed, omit firebase@12. Commit the resulting lockfile. Each app can upgrade independently by installing the URL for a newer version. The tarball includes JavaScript and TypeScript declarations. No registry account or local kit build is required.
-
-## Build from source
-
-Use Node 24 and npm 11 in the source folder.
+In a project with React and React DOM installed, run
 
 ```sh
-npm ci
-npm run typecheck
-npm test
-npm pack
+npm install https://raw.githubusercontent.com/sunbot/auth-kit/v0.2.0/sunbot-auth-kit-0.2.0.tgz
 ```
 
-You can also copy sunbot-auth-kit-0.1.0.tgz to the consuming app and run `npm install firebase@12 ./sunbot-auth-kit-0.1.0.tgz`.
+For the Google adapter, also run `npm install firebase@12` if Firebase 12 is missing. Commit your lockfile to pin the downloaded package. The public [v0.2.0 branch](https://github.com/sunbot/auth-kit/tree/v0.2.0) contains the source and built tarball. No kit build or registry account is required. The package's private flag prevents accidental npm registry publication.
 
-## Playhouse example
+## Playhouse with Google
 
-1. Use Playhouse's own Firebase project and registered web app. Copy its web configuration from Project settings into the app's config module. Never ship service account credentials. Enable Google in Authentication → Sign-in method, choose the support email and save. Check Authentication → Settings → Authorized domains for each permitted host, including localhost if needed for development. [Firebase Google setup](https://firebase.google.com/docs/auth/web/google-signin)
-2. Copy examples/Playhouse.tsx into the app. Mount it from the browser entry point with the app's own config and root element.
+Use the app's own registered Firebase web configuration. In Firebase Authentication enable Google, choose the support email and authorize each app domain, including localhost if used. Never embed service account credentials. [Firebase setup](https://firebase.google.com/docs/auth/web/google-signin)
 
 ```tsx
-import { createRoot } from "react-dom/client";
-import { createPlayhouse } from "./Playhouse";
+import { initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import { AuthProvider, RequireAuth, SignOutButton } from "@sunbot/auth-kit";
+import { createFirebaseAdapter } from "@sunbot/auth-kit/firebase";
 import { firebaseConfig } from "./firebaseConfig";
 
-const Playhouse = createPlayhouse(firebaseConfig);
-createRoot(document.getElementById("root")!).render(<Playhouse />);
+const adapter = createFirebaseAdapter(getAuth(initializeApp(firebaseConfig)));
+
+export function App() {
+  return (
+    <AuthProvider adapter={adapter}>
+      <RequireAuth loading={<p>Checking session…</p>}>
+        <h1>Playhouse</h1>
+        <SignOutButton />
+      </RequireAuth>
+    </AuthProvider>
+  );
+}
 ```
 
-3. If the host already initializes Firebase, reuse its Auth instead of initializing again. Place the provider above the protected routes. The fallback can render the app's own login page or router redirect.
+Reuse an existing Auth instance if already initialized. Create the adapter once outside rendering. In examples/Playhouse.tsx, call createPlayhouse(firebaseConfig) once and mount the returned component. The host controls persistence. This adapter launches a browser popup directly from a click. Test popup restrictions on target browsers. No mobile redirect or native flow is included.
 
-```tsx
-import { AuthProvider, GoogleSignInButton, RequireAuth, SignOutButton } from "@sunbot/auth-kit";
+## Migrating from 0.1.0
 
-<AuthProvider auth={auth}>
-  <RequireAuth loading={<p>Checking session…</p>} fallback={<GoogleSignInButton />}>
-    <Dashboard />
-    <SignOutButton />
-  </RequireAuth>
-</AuthProvider>
-```
+Version 0.2.0 changes the API. Run the [GitHub install command above](#install-from-github) to replace the v0.1.0 dependency, then update the integration below. Apps still using the v0.1.0 URL keep their existing API.
 
-## Session contract
+- Change `<AuthProvider auth={auth}>` to `<AuthProvider adapter={adapter}>` with the stable adapter above.
+- Use `useAuth().signIn()` in place of signInWithGoogle(). Use SignInButton in place of GoogleSignInButton. The deprecated alias follows the active adapter. SignOutButton, signOut(), RequireAuth and useAuth remain at the root.
+- Read user.id instead of user.uid. Only id, displayName and email are available. Name and email may be null. Keep SDK-specific work in the host integration, outside shared screens.
+- No user migration is needed just to upgrade with the same Firebase project. Switching identity providers requires a separate account mapping and linking plan. IDs are provider-specific. Never assume matching email addresses prove ownership.
 
-- RequireAuth hides children until Firebase reports a user. Loading defaults to blank and signed-out fallback defaults to GoogleSignInButton. Changing the Auth instance remounts the subtree. Keep the instance stable.
-- useAuth() exposes ready, user (Firebase User or null), pending ("signIn", "signOut" or null), error (friendly text or null), signInWithGoogle() and signOut(). Call sign-in directly from a click to allow the popup. Actions ignore duplicate or inapplicable calls and resolve even on handled errors. Read error for failures and use the observed user for navigation. Both buttons accept className and show errors automatically.
-- The host controls [Firebase persistence](https://firebase.google.com/docs/auth/web/auth-state-persistence). The provider subscribes on mount and unsubscribes on cleanup. It accepts any authenticated user from the supplied instance. Configure allowed providers and enforce membership in the host.
-- **The client guard only controls rendering.** Enforce access independently with [Firebase Security Rules](https://firebase.google.com/docs/rules) and verify [ID tokens](https://firebase.google.com/docs/auth/admin/verify-id-tokens) and resource permissions on your server. Keep privileged data out of public bundles and unauthenticated responses.
+## Implementing another adapter
 
-## Verification
+Import the AuthAdapter and AuthUser types from @sunbot/auth-kit. Wire an established provider SDK at the app boundary. Pass the new adapter to the same screens. See test/core.test.tsx for a test-only fake and a live adapter swap in jsdom.
 
-Tests import the built entry point in jsdom. One uses the real SDK with empty memory persistence. Others simulate the observer and popup and sign-out results. No live Google account, Auth Emulator, real browser, mobile popup, or deployed Playhouse integration was tested.
+- subscribe(next, fail) returns a synchronous cleanup function. Call next with a normalized user with a nonempty string id, or null for signed out, after restoring the session and on every change. Until the first event, ready is false. Call fail for a terminal subscription failure. The guard closes, shows a safe message and offers retry. Detach must release the listener.
+- signIn() and signOut() return promises. Resolve with no value on success or a safe category (blocked, cancelled, network, unavailable) on failure. Unexpected exceptions get generic messages. The observer alone changes the user. Optional signInLabel supplies static button text.
+- useAuth() returns ready, user, pending (signIn, signOut or null), error, signInLabel, signIn(), signOut() and retry(). Inspect error for handled failures. RequireAuth shows loading while restoring, fallback when signed out (default SignInButton), and children after authentication. Buttons accept className.
+- Providers sharing one adapter share a listener and action lock. The last unmount releases it. Replacing an adapter remounts the subtree and ignores obsolete events. It cannot cancel external popups, revoke old sessions or migrate data. Handle those separately in the host.
 
-Before rollout, use an approved development project and test account. Check the sign-in prompt, popup cancellation and retry, successful sign-in, refresh with the chosen persistence, sign-out and direct access to a protected route. Confirm the backend rejects unauthenticated and unauthorized requests. Test target browsers with popup blocking enabled. This version has no redirect flow.
+## Authorization and testing
+
+The guard controls rendering only. Each host owns account migration, linking, permissions, data and backend integration. Verify provider tokens on the server and enforce per-resource authorization there and in applicable security rules. Replacing a client adapter does not update server trust. Never pass tokens through the profile or use a client profile as proof of access.
+
+With Node 24 and npm 11 run `npm ci`, `npm run typecheck`, `npm test`, then `npm pack`. Run `bash smoke/check.sh` after packing to install the tarball in two fresh temporary apps. Tests exercise the built exports, fake sessions, mocked Google actions and real Firebase initialization with empty memory persistence. No live Google, emulator, mobile browser or deployed integration was exercised. Before rollout, check cancellation, popup blocking, sign-in, refresh, sign-out, protected navigation and denied backend access in an approved test environment.

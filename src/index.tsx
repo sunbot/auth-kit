@@ -1,20 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut,
-  type Auth, type User,
-} from "firebase/auth";
-
-type Action = "signIn" | "signOut";
-export interface AuthSession {
-  ready: boolean;
-  user: User | null;
-  pending: Action | null;
-  error: string | null;
-  signInWithGoogle(): Promise<void>;
-  signOut(): Promise<void>;
-}
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { storeFor, type AuthAdapter, type AuthSession } from "./session.js";
+export type { AuthAdapter, AuthFailure, AuthSession, AuthUser } from "./session.js";
 
 const Session = createContext<AuthSession | null>(null);
 
@@ -24,102 +12,54 @@ export function useAuth(): AuthSession {
   return value;
 }
 
-function message(error: unknown, action: Action) {
-  const code = error && typeof error === "object" && "code" in error ? error.code : null;
-  switch (code) {
-    case "auth/popup-blocked": return "Allow pop-ups for this site and try again.";
-    case "auth/popup-closed-by-user":
-    case "auth/cancelled-popup-request": return "Sign-in canceled. Try again when ready.";
-    case "auth/network-request-failed": return "Check your connection and try again.";
-    case "auth/unauthorized-domain":
-    case "auth/operation-not-allowed": return "Google sign-in is unavailable here. Contact support.";
-    default: return action === "signIn" ? "Could not sign in. Please try again." : "Could not sign out. Please try again.";
-  }
-}
-
-type ProviderProps = { auth: Auth; children: ReactNode };
-
-export function AuthProvider({ auth, children }: ProviderProps) {
-  // Remount the entire session before rendering children with a different Auth.
-  const [source, setSource] = useState({ auth, generation: 0 });
-  if (source.auth !== auth) {
-    setSource({ auth, generation: source.generation + 1 });
+export function AuthProvider({ adapter, children }: { adapter: AuthAdapter; children: ReactNode }) {
+  const store = storeFor(adapter);
+  // Reset local screen state even if the next adapter is already signed in.
+  const [source, setSource] = useState({ adapter, key: 0 });
+  const state = useSyncExternalStore(store.subscribe, store.snapshot, store.serverSnapshot);
+  if (source.adapter !== adapter) {
+    setSource({ adapter, key: source.key + 1 });
     return null;
   }
-  return <SessionProvider key={source.generation} auth={auth}>{children}</SessionProvider>;
-}
-
-function SessionProvider({ auth, children }: ProviderProps) {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<Action | null>(null);
-  const busy = useRef(false);
-  useEffect(() => {
-    let active = true;
-    const unsubscribe = onAuthStateChanged(auth, next => {
-      if (active) {
-        setUser(next);
-        setError(null);
-      }
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [auth]);
-
-  async function run(action: Action) {
-    if (user === undefined || busy.current || (action === "signIn") !== (user === null)) return;
-    busy.current = true;
-    setPending(action);
-    setError(null);
-    try {
-      if (action === "signIn") await signInWithPopup(auth, new GoogleAuthProvider());
-      else await firebaseSignOut(auth);
-    } catch (reason) {
-      setError(message(reason, action));
-    } finally {
-      busy.current = false;
-      setPending(null);
-    }
-  }
-
-  return <Session.Provider value={{
-    user: user ?? null, ready: user !== undefined, pending, error,
-    signInWithGoogle: () => run("signIn"), signOut: () => run("signOut"),
-  }}>{children}</Session.Provider>;
+  return <Session.Provider key={source.key} value={{ ...state, ...store.actions }}>{children}</Session.Provider>;
 }
 
 type ButtonProps = { className?: string };
 
-function ActionButton({ action, className }: ButtonProps & { action: Action }) {
-  const { ready, user, pending, error, signInWithGoogle, signOut } = useAuth();
-  const login = action === "signIn";
+function ActionButton({ login, className }: ButtonProps & { login: boolean }) {
+  const { ready, user, pending, error, signIn, signInLabel, signOut } = useAuth();
   if (!ready || login !== (user === null)) return null;
+  const label = login ? signInLabel : "Sign out";
+  const busyLabel = login ? "Signing in…" : "Signing out…";
   return <>
     <button type="button" className={className} disabled={!!pending}
-      onClick={login ? signInWithGoogle : signOut}>
-      {login
-        ? pending ? "Signing in…" : "Sign in with Google"
-        : pending ? "Signing out…" : "Sign out"}
+      onClick={login ? signIn : signOut}>
+      {pending ? busyLabel : label}
     </button>
     {error && <p role="alert">{error}</p>}
   </>;
 }
 
-export function GoogleSignInButton(props: ButtonProps) {
-  return <ActionButton {...props} action="signIn" />;
+export function SignInButton(props: ButtonProps) {
+  return <ActionButton {...props} login />;
 }
+
+/** @deprecated Use SignInButton. The configured adapter determines the provider. */
+export const GoogleSignInButton = SignInButton;
 
 export function SignOutButton(props: ButtonProps) {
-  return <ActionButton {...props} action="signOut" />;
+  return <ActionButton {...props} login={false} />;
 }
 
-export function RequireAuth({ children, loading = null, fallback = <GoogleSignInButton /> }: {
+export function RequireAuth({ children, loading = null, fallback = <SignInButton /> }: {
   children: ReactNode;
   loading?: ReactNode;
   fallback?: ReactNode;
 }) {
-  const { ready, user } = useAuth();
+  const { ready, user, error, retry } = useAuth();
+  if (!ready && error) return <>
+    <p role="alert">{error}</p>
+    <button type="button" onClick={retry}>Try again</button>
+  </>;
   return <>{!ready ? loading : user ? children : fallback}</>;
 }

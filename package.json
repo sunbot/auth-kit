@@ -1,10 +1,21 @@
 {
   "name": "@sunbot/auth-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "files": ["dist"],
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./firebase": {
+      "types": "./dist/firebase.d.ts",
+      "import": "./dist/firebase.js"
+    }
+  },
   "types": "./dist/index.d.ts",
   "main": "./dist/index.js",
   "scripts": {
@@ -13,10 +24,25 @@
     "test": "npm run build && vitest run --environment jsdom",
     "prepack": "npm run build"
   },
-  "peerDependencies": {"firebase": "^12.0.0", "react": "^18.2.0 || ^19.0.0"},
+  "peerDependencies": {
+    "firebase": "^12.0.0",
+    "react": "^18.2.0 || ^19.0.0"
+  },
   "devDependencies": {
-    "@testing-library/dom": "^10", "@testing-library/react": "^16", "@types/react": "^19",
-    "@types/react-dom": "^19", "react": "^19", "react-dom": "^19", "firebase": "^12",
-    "typescript": "^5.9", "vitest": "^4", "jsdom": "^27"
+    "@testing-library/dom": "^10",
+    "@testing-library/react": "^16",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "react": "^19",
+    "react-dom": "^19",
+    "firebase": "^12",
+    "typescript": "^5.9",
+    "vitest": "^4",
+    "jsdom": "^27"
+  },
+  "peerDependenciesMeta": {
+    "firebase": {
+      "optional": true
+    }
   }
 }
