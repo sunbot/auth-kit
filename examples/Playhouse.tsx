@@ -1,11 +1,16 @@
 import { createFirebaseAdapter } from "@sunbot/auth-kit/firebase";
 import { initializeApp, type FirebaseOptions } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, type Auth } from "firebase/auth";
 import { AuthProvider, RequireAuth, SignOutButton, useAuth } from "@sunbot/auth-kit";
 
-// Call once from the app entry point, outside React rendering.
+// For a new app, call once outside React rendering. The host owns persistence.
 export function createPlayhouse(config: FirebaseOptions) {
-  const adapter = createFirebaseAdapter(getAuth(initializeApp(config)));
+  return createPlayhouseForAuth(getAuth(initializeApp(config)));
+}
+
+// Existing hosts can reuse their configured Firebase 12 or 13.5.1 Auth instance.
+export function createPlayhouseForAuth(auth: Auth) {
+  const adapter = createFirebaseAdapter(auth);
   return function Playhouse() {
     return (
       <AuthProvider adapter={adapter}>
